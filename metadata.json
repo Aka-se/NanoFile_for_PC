@@ -1,0 +1,6 @@
+{
+  "name": "清匣 · 本地文件管理器",
+  "description": "浅色极简 Windows 本地文件管理器原型，配备 Liquid Glass 悬停预览文件夹、效果图与 PDF 快速预览，以及同名覆盖自动历史版本留存。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

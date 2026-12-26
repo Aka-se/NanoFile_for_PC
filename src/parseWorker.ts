@@ -86,16 +86,22 @@ function parseDelimitedTextWorker(
 function collectCadTransferables(cadDoc: CadDocument): Transferable[] {
   const seen = new Set<ArrayBuffer>();
   const list: Transferable[] = [];
+  const addBuf = (buf?: ArrayBufferLike) => {
+    if (buf instanceof ArrayBuffer && !seen.has(buf)) {
+      seen.add(buf);
+      list.push(buf);
+    }
+  };
   for (const layout of cadDoc.layouts) {
     for (const bucket of layout.buckets) {
-      if (bucket.segments?.buffer instanceof ArrayBuffer && !seen.has(bucket.segments.buffer)) {
-        seen.add(bucket.segments.buffer);
-        list.push(bucket.segments.buffer);
-      }
-      if (bucket.chunkBounds?.buffer instanceof ArrayBuffer && !seen.has(bucket.chunkBounds.buffer)) {
-        seen.add(bucket.chunkBounds.buffer);
-        list.push(bucket.chunkBounds.buffer);
-      }
+      addBuf(bucket.segments?.buffer);
+      addBuf(bucket.chunkBounds?.buffer);
+    }
+    for (const fb of layout.fillBuckets || []) {
+      addBuf(fb.coords?.buffer);
+      addBuf(fb.ringLengths?.buffer);
+      addBuf(fb.polyRingCounts?.buffer);
+      addBuf(fb.polyBounds?.buffer);
     }
   }
   return list;

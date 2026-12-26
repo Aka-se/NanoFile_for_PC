@@ -1,29 +1,41 @@
 {
-  "name": "react-example",
+  "name": "nanofile",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.5.0",
+  "description": "清匣 · NanoFile 本地零上传文件管理器与 Helix 协同中枢",
+  "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev": "tsx server.ts",
+    "start": "node server.ts",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "clean": "rm -rf dist dist-electron release server.js",
+    "lint": "tsc --noEmit",
+    "icon:win": "node scripts/generate-win-icon.mjs",
+    "build:electron": "node scripts/generate-win-icon.mjs && vite build && node scripts/build-electron-server.mjs",
+    "electron:dev": "npm run build:electron && npx electron .",
+    "dist:win": "npm run build:electron && npx electron-builder --win --config electron-builder.yml",
+    "dist:win:dir": "npm run build:electron && npx electron-builder --win --dir --config electron-builder.yml"
   },
   "dependencies": {
     "7z-wasm": "^1.2.0",
     "@google/genai": "^2.4.0",
     "@mlightcad/libredwg-web": "^0.9.16",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/qrcode": "^1.5.6",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.1",
     "@zip.js/zip.js": "^2.28.0",
+    "bonjour-service": "^1.4.4",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "jszip": "^3.10.2",
     "katex": "^0.19.1",
     "lucide-react": "^0.546.0",
     "node-unrar-js": "^2.0.2",
+    "pdfjs-dist": "^6.5.438",
+    "qrcode": "^1.5.4",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "three": "^0.188.0",
@@ -31,14 +43,16 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
     "esbuild": "^0.25.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "typescript": "^7.0.2"
   }
 }

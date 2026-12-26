@@ -9,10 +9,12 @@ const DB_VERSION = 1;
 const STORE_THUMBS = 'thumbs';
 const STORE_PARSED = 'parsed';
 
-const MAX_MEM_PARSED = 48;
+const MAX_MEM_PARSED = 12;
+const MAX_MEM_PARSED_BYTES = 48 * 1024 * 1024;
+const MAX_IDB_PAYLOAD_BYTES = 14 * 1024 * 1024;
 const MAX_MEM_THUMBS = 320;
 const MAX_IDB_THUMBS = 500;
-const MAX_IDB_PARSED = 64;
+const MAX_IDB_PARSED = 48;
 
 export interface CachedThumbRecord {
   key: string;
@@ -85,8 +87,57 @@ class LruCache<V> {
   }
 }
 
+class ByteLruCache<V> {
+  private map = new Map<string, { value: V; bytes: number }>();
+  private maxItems: number;
+  private maxBytes: number;
+  private totalBytes = 0;
+
+  constructor(maxItems: number, maxBytes: number) {
+    this.maxItems = maxItems;
+    this.maxBytes = maxBytes;
+  }
+
+  get(key: string): V | undefined {
+    const entry = this.map.get(key);
+    if (!entry) return undefined;
+    this.map.delete(key);
+    this.map.set(key, entry);
+    return entry.value;
+  }
+
+  set(key: string, value: V, bytes = 0): void {
+    const safeBytes = Math.max(0, bytes);
+    const existing = this.map.get(key);
+    if (existing) {
+      this.totalBytes -= existing.bytes;
+      this.map.delete(key);
+    }
+    // Never pin a single gigantic object (> 64 MB) in L1 RAM across file switches
+    if (safeBytes > 64 * 1024 * 1024) {
+      this.clear();
+      return;
+    }
+    this.map.set(key, { value, bytes: safeBytes });
+    this.totalBytes += safeBytes;
+
+    while (this.map.size > this.maxItems || (this.map.size > 1 && this.totalBytes > this.maxBytes)) {
+      const oldest = this.map.keys().next().value;
+      if (oldest === undefined) break;
+      const oldEntry = this.map.get(oldest)!;
+      this.totalBytes -= oldEntry.bytes;
+      this.map.delete(oldest);
+    }
+  }
+
+  clear(): void {
+    this.map.clear();
+    this.totalBytes = 0;
+  }
+}
+
 const memThumbCache = new LruCache<{ url: string; meta?: Record<string, unknown> }>(MAX_MEM_THUMBS);
-const memParseCache = new LruCache<unknown>(MAX_MEM_PARSED);
+const memParseCache = new ByteLruCache<unknown>(MAX_MEM_PARSED, MAX_MEM_PARSED_BYTES);
 
 // ============================================================================
 // L2: INDEXEDDB PERSISTENT CACHE (WITH GRACEFUL FALLBACK)
@@ -251,7 +302,7 @@ export async function getCachedParsedPayload<T>(key: string): Promise<T | null> 
           resolve(null);
           return;
         }
-        memParseCache.set(key, rec.payload);
+        memParseCache.set(key, rec.payload, rec.byteEstimate || 0);
         resolve(rec.payload as T);
       };
       req.onerror = () => resolve(null);
@@ -266,10 +317,10 @@ export async function putCachedParsedPayload(
   payload: unknown,
   byteEstimate = 0
 ): Promise<void> {
-  memParseCache.set(key, payload);
+  memParseCache.set(key, payload, byteEstimate);
 
-  // Skip persisting massive >24MB structured objects to IndexedDB to stay fast
-  if (byteEstimate > 24 * 1024 * 1024) return;
+  // Skip persisting massive >14MB structured objects to IndexedDB to prevent main-thread clone spikes/OOM
+  if (byteEstimate > MAX_IDB_PAYLOAD_BYTES) return;
 
   const db = await openCacheDb();
   if (!db) return;

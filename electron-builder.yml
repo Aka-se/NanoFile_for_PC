@@ -1,0 +1,41 @@
+appId: com.akase.nanofile
+productName: 清匣 NanoFile
+copyright: Copyright © 2026 NanoFile
+directories:
+  buildResources: electron/assets
+  output: release
+asar: true
+npmRebuild: false
+asarUnpack:
+  - electron/assets/**
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - electron/**/*
+  - package.json
+  - "!node_modules/**"
+  - "!**/*.map"
+win:
+  icon: electron/assets/icon.ico
+  executableName: NanoFile
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  allowElevation: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 清匣 NanoFile
+  uninstallDisplayName: 清匣 NanoFile
+  deleteAppDataOnUninstall: false
+  language: "2052"
+  artifactName: NanoFile-Setup-${version}-x64.exe
+portable:
+  artifactName: NanoFile-Portable-${version}-x64.exe

@@ -14,6 +14,23 @@ export type ThreeViewMode = 'pbr' | 'clay' | 'wireframe';
 export type ThreeCameraPreset = 'iso' | 'top' | 'front' | 'reset';
 export type ThreeSupportedFormat = 'GLB' | 'GLTF' | 'FBX' | 'DAE' | 'OBJ' | 'STL' | 'PLY' | '3DS';
 
+export type ThreeClipAxis = 'x' | 'y' | 'z';
+
+export interface ThreePartInfo {
+  id: string;
+  name: string;
+  triangleCount: number;
+  visible: boolean;
+}
+
+export interface ThreeClipConfig {
+  enabled: boolean;
+  axis: ThreeClipAxis;
+  /** 0.0 to 1.0 position along the selected bounding-box axis */
+  ratio: number;
+  invert?: boolean;
+}
+
 export interface ThreeModelStats {
   format: string;
   meshCount: number;
@@ -25,6 +42,8 @@ export interface ThreeModelStats {
   animationCount: number;
   loadTimeMs: number;
   companionHits: number;
+  originalSize: { x: number; y: number; z: number };
+  parts: ThreePartInfo[];
 }
 
 export interface ThreeViewerOptions {
@@ -40,6 +59,12 @@ export interface ThreeViewerController {
   setDoubleSide: (enabled: boolean) => void;
   setCameraPreset: (preset: ThreeCameraPreset) => void;
   setDarkBackground: (dark: boolean) => void;
+  setGridVisible: (visible: boolean) => void;
+  setBoundingBoxVisible: (visible: boolean) => void;
+  getParts: () => ThreePartInfo[];
+  setPartVisible: (id: string, visible: boolean) => void;
+  setAllPartsVisible: (visible: boolean) => void;
+  setClipping: (cfg: ThreeClipConfig) => void;
   resize: () => void;
   destroy: () => void;
 }
@@ -127,6 +152,12 @@ export function initThreeModelViewer(
       setDoubleSide: () => {},
       setCameraPreset: () => {},
       setDarkBackground: () => {},
+      setGridVisible: () => {},
+      setBoundingBoxVisible: () => {},
+      getParts: () => [],
+      setPartVisible: () => {},
+      setAllPartsVisible: () => {},
+      setClipping: () => {},
       resize: () => {},
       destroy: () => {},
     };
@@ -137,6 +168,7 @@ export function initThreeModelViewer(
   renderer.toneMappingExposure = 1.06;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1 : 2));
   renderer.shadowMap.enabled = false;
+  renderer.localClippingEnabled = true;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xf3f5f8);
@@ -194,6 +226,35 @@ export function initThreeModelViewer(
   let modelRoot: THREE.Object3D | null = null;
   let modelCenterY = 0.7;
   let modelFitDist = 5.2;
+  let gridVisible = true;
+  let bboxVisible = false;
+  let modelNormBox = new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 2, 1));
+  let bboxHelper: THREE.Box3Helper | null = null;
+
+  // Parts registry for show/hide
+  const partsList: ThreePartInfo[] = [];
+  const partMeshMap = new Map<string, THREE.Mesh>();
+
+  // Clipping plane + subtle guide frame
+  const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 10);
+  let clipConfig: ThreeClipConfig = { enabled: false, axis: 'y', ratio: 0.55, invert: false };
+  const clipGuideGroup = new THREE.Group();
+  const clipFillGeo = new THREE.PlaneGeometry(1, 1);
+  const clipFillMat = new THREE.MeshBasicMaterial({
+    color: 0x3b82f6,
+    transparent: true,
+    opacity: 0.08,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const clipFillMesh = new THREE.Mesh(clipFillGeo, clipFillMat);
+  const clipEdgesGeo = new THREE.EdgesGeometry(clipFillGeo);
+  const clipEdgesMat = new THREE.LineBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.65 });
+  const clipBorder = new THREE.LineSegments(clipEdgesGeo, clipEdgesMat);
+  clipGuideGroup.add(clipFillMesh, clipBorder);
+  clipGuideGroup.visible = false;
+  scene.add(clipGuideGroup);
+  disposableExtras.push(clipFillMat, clipEdgesMat);
 
   const scheduleRender = () => {
     if (destroyed) return;
@@ -249,30 +310,37 @@ export function initThreeModelViewer(
     scheduleRender();
   };
 
-  const applySideToMaterial = (mat: THREE.Material | THREE.Material[], isDouble: boolean) => {
-    const targetSide = isDouble ? THREE.DoubleSide : THREE.FrontSide;
-    if (Array.isArray(mat)) {
-      mat.forEach((m) => {
-        if (m && 'side' in m) {
-          m.side = targetSide;
-          m.needsUpdate = true;
-        }
-      });
-    } else if (mat && 'side' in mat) {
-      mat.side = targetSide;
-      mat.needsUpdate = true;
-    }
+  const applyClippingToMaterial = (mat: THREE.Material | THREE.Material[]) => {
+    const planes = clipConfig.enabled ? [clipPlane] : [];
+    const targetSide = clipConfig.enabled || doubleSide ? THREE.DoubleSide : THREE.FrontSide;
+    const list = Array.isArray(mat) ? mat : [mat];
+    list.forEach((m) => {
+      if (!m) return;
+      m.clippingPlanes = planes;
+      if ('side' in m) {
+        m.side = targetSide;
+      }
+      m.needsUpdate = true;
+    });
+  };
+
+  const syncAllMaterialsClipAndSide = () => {
+    const planes = clipConfig.enabled ? [clipPlane] : [];
+    clayMaterial.clippingPlanes = planes;
+    clayMaterial.side = clipConfig.enabled || doubleSide ? THREE.DoubleSide : THREE.FrontSide;
+    clayMaterial.needsUpdate = true;
+    wireMaterial.clippingPlanes = planes;
+    wireMaterial.needsUpdate = true;
+    originalMaterials.forEach((origMat) => applyClippingToMaterial(origMat));
   };
 
   const applyViewMode = (mode: ThreeViewMode) => {
     currentMode = mode;
-    clayMaterial.side = doubleSide ? THREE.DoubleSide : THREE.FrontSide;
-    clayMaterial.needsUpdate = true;
+    syncAllMaterialsClipAndSide();
 
     originalMaterials.forEach((origMat, mesh) => {
       if (mode === 'pbr') {
         mesh.material = origMat;
-        applySideToMaterial(origMat, doubleSide);
       } else if (mode === 'clay') {
         mesh.material = clayMaterial;
       } else {
@@ -284,11 +352,7 @@ export function initThreeModelViewer(
 
   const setDoubleSide = (enabled: boolean) => {
     doubleSide = enabled;
-    clayMaterial.side = enabled ? THREE.DoubleSide : THREE.FrontSide;
-    clayMaterial.needsUpdate = true;
-    if (currentMode === 'pbr') {
-      originalMaterials.forEach((origMat) => applySideToMaterial(origMat, enabled));
-    }
+    syncAllMaterialsClipAndSide();
     scheduleRender();
   };
 
@@ -306,7 +370,86 @@ export function initThreeModelViewer(
     );
     (gridHelper.material as THREE.Material).transparent = true;
     (gridHelper.material as THREE.Material).opacity = dark ? 0.65 : 0.72;
+    gridHelper.visible = gridVisible;
     scene.add(gridHelper);
+    scheduleRender();
+  };
+
+  const setGridVisible = (visible: boolean) => {
+    gridVisible = Boolean(visible);
+    gridHelper.visible = gridVisible;
+    scheduleRender();
+  };
+
+  const setBoundingBoxVisible = (visible: boolean) => {
+    bboxVisible = Boolean(visible);
+    if (bboxHelper) {
+      bboxHelper.visible = bboxVisible;
+    }
+    scheduleRender();
+  };
+
+  const setClipping = (cfg: ThreeClipConfig) => {
+    clipConfig = {
+      enabled: Boolean(cfg.enabled),
+      axis: cfg.axis || 'y',
+      ratio: Math.max(0, Math.min(1, Number.isFinite(cfg.ratio) ? cfg.ratio : 0.55)),
+      invert: Boolean(cfg.invert),
+    };
+
+    const boxSize = new THREE.Vector3();
+    const boxCenter = new THREE.Vector3();
+    modelNormBox.getSize(boxSize);
+    modelNormBox.getCenter(boxCenter);
+
+    const pad = 0.06;
+    const minVal = modelNormBox.min[clipConfig.axis] - pad;
+    const maxVal = modelNormBox.max[clipConfig.axis] + pad;
+    const cutPos = minVal + (maxVal - minVal) * clipConfig.ratio;
+    const sign = clipConfig.invert ? 1 : -1;
+
+    if (clipConfig.axis === 'x') {
+      clipPlane.normal.set(sign, 0, 0);
+      clipGuideGroup.rotation.set(0, Math.PI / 2, 0);
+      clipGuideGroup.position.set(cutPos, boxCenter.y, boxCenter.z);
+      clipGuideGroup.scale.set(Math.max(0.8, boxSize.z * 1.18), Math.max(0.8, boxSize.y * 1.18), 1);
+    } else if (clipConfig.axis === 'z') {
+      clipPlane.normal.set(0, 0, sign);
+      clipGuideGroup.rotation.set(0, 0, 0);
+      clipGuideGroup.position.set(boxCenter.x, boxCenter.y, cutPos);
+      clipGuideGroup.scale.set(Math.max(0.8, boxSize.x * 1.18), Math.max(0.8, boxSize.y * 1.18), 1);
+    } else {
+      clipPlane.normal.set(0, sign, 0);
+      clipGuideGroup.rotation.set(-Math.PI / 2, 0, 0);
+      clipGuideGroup.position.set(boxCenter.x, cutPos, boxCenter.z);
+      clipGuideGroup.scale.set(Math.max(0.8, boxSize.x * 1.18), Math.max(0.8, boxSize.z * 1.18), 1);
+    }
+    clipPlane.constant = -sign * cutPos;
+    clipGuideGroup.visible = clipConfig.enabled;
+
+    syncAllMaterialsClipAndSide();
+    scheduleRender();
+  };
+
+  const getParts = (): ThreePartInfo[] => partsList.map((p) => ({ ...p }));
+
+  const setPartVisible = (id: string, visible: boolean) => {
+    const mesh = partMeshMap.get(id);
+    if (mesh) {
+      mesh.visible = Boolean(visible);
+      const rec = partsList.find((p) => p.id === id);
+      if (rec) rec.visible = Boolean(visible);
+      scheduleRender();
+    }
+  };
+
+  const setAllPartsVisible = (visible: boolean) => {
+    const v = Boolean(visible);
+    partsList.forEach((p) => {
+      p.visible = v;
+      const mesh = partMeshMap.get(p.id);
+      if (mesh) mesh.visible = v;
+    });
     scheduleRender();
   };
 
@@ -353,6 +496,7 @@ export function initThreeModelViewer(
     wrapper.updateMatrixWorld(true);
 
     const normBox = new THREE.Box3().setFromObject(wrapper);
+    modelNormBox = normBox.clone();
     const normSize = new THREE.Vector3();
     normBox.getSize(normSize);
     modelCenterY = Math.max(0.25, normSize.y * 0.45);
@@ -360,26 +504,38 @@ export function initThreeModelViewer(
     const fovRad = (camera.fov * Math.PI) / 180;
     modelFitDist = Math.max(2.6, (radius / Math.sin(fovRad / 2)) * 0.92);
 
+    if (bboxHelper) {
+      scene.remove(bboxHelper);
+      bboxHelper.dispose();
+    }
+    bboxHelper = new THREE.Box3Helper(modelNormBox, 0x3b82f6);
+    bboxHelper.visible = bboxVisible;
+    scene.add(bboxHelper);
+
     let meshCount = 0;
     let vertexCount = 0;
     let triangleCount = 0;
     let hasVertexColors = false;
     const matSet = new Set<THREE.Material>();
     const texSet = new Set<THREE.Texture>();
+    partsList.length = 0;
+    partMeshMap.clear();
 
     wrapper.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
         meshCount++;
+        let meshTris = 0;
         const geom = mesh.geometry;
         if (geom) {
           const pos = geom.getAttribute('position');
           if (pos) vertexCount += pos.count;
           if (geom.index) {
-            triangleCount += Math.floor(geom.index.count / 3);
+            meshTris = Math.floor(geom.index.count / 3);
           } else if (pos) {
-            triangleCount += Math.floor(pos.count / 3);
+            meshTris = Math.floor(pos.count / 3);
           }
+          triangleCount += meshTris;
           if (!geom.getAttribute('normal')) {
             geom.computeVertexNormals();
           }
@@ -414,6 +570,17 @@ export function initThreeModelViewer(
           }
         });
 
+        const partId = `part-${meshCount}`;
+        const rawName = (mesh.name || mesh.parent?.name || '').trim();
+        const partName = rawName && rawName !== 'Scene' ? rawName : `部件 #${meshCount}`;
+        partsList.push({
+          id: partId,
+          name: partName,
+          triangleCount: meshTris,
+          visible: mesh.visible,
+        });
+        partMeshMap.set(partId, mesh);
+
         originalMaterials.set(mesh, mesh.material);
       }
     });
@@ -434,6 +601,12 @@ export function initThreeModelViewer(
       animationCount,
       loadTimeMs: Math.round(performance.now() - startTime),
       companionHits,
+      originalSize: {
+        x: Number(size.x.toFixed(2)),
+        y: Number(size.y.toFixed(2)),
+        z: Number(size.z.toFixed(2)),
+      },
+      parts: getParts(),
     });
   };
 
@@ -598,6 +771,16 @@ export function initThreeModelViewer(
       modelRoot = null;
     }
     originalMaterials.clear();
+    partMeshMap.clear();
+    partsList.length = 0;
+    if (bboxHelper) {
+      scene.remove(bboxHelper);
+      bboxHelper.dispose();
+      bboxHelper = null;
+    }
+    scene.remove(clipGuideGroup);
+    clipFillGeo.dispose();
+    clipEdgesGeo.dispose();
     disposableExtras.forEach((m) => m.dispose());
     gridHelper.geometry.dispose();
     (gridHelper.material as THREE.Material).dispose();
@@ -621,6 +804,12 @@ export function initThreeModelViewer(
     setDoubleSide,
     setCameraPreset,
     setDarkBackground,
+    setGridVisible,
+    setBoundingBoxVisible,
+    getParts,
+    setPartVisible,
+    setAllPartsVisible,
+    setClipping,
     resize,
     destroy,
   };

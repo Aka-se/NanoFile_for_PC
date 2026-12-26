@@ -317,46 +317,63 @@ function buildSpiralStairObj(): string {
     vOffset += segs * 2 + 2;
   };
 
-  // Base gallery plinth
-  addCylinder(0, -0.18, 0, 0, 2.35, 32);
-  // Central travertine core column
-  addCylinder(0, 0, 3.85, 0, 0.36, 20);
-  // Upper landing ring platform
-  addBox(-1.15, 3.65, -0.95, 1.85, 0.14, 1.35, 0);
+  const lines: string[] = [
+    '# 静安艺术馆 · 中庭旋转楼梯雕塑体块',
+    '# Generated for Qingxia 3D Preview (Multi-Part)',
+  ];
+  const emitPart = (partName: string, fn: () => void) => {
+    verts.length = 0;
+    faces.length = 0;
+    fn();
+    lines.push(`o ${partName}`);
+    lines.push(...verts);
+    lines.push(...faces);
+  };
 
-  // 24 sculptural cantilevered spiral treads + outer handrail posts
+  // Part 1: Base gallery plinth
+  emitPart('底座台基_BasePlinth', () => {
+    addCylinder(0, -0.18, 0, 0, 2.35, 32);
+  });
+
+  // Part 2: Central travertine core column
+  emitPart('中庭承重柱_CoreColumn', () => {
+    addCylinder(0, 0, 3.85, 0, 0.36, 20);
+  });
+
+  // Part 3: Upper landing ring platform
+  emitPart('二层观景平台_UpperLanding', () => {
+    addBox(-1.15, 3.65, -0.95, 1.85, 0.14, 1.35, 0);
+  });
+
+  // Part 4: 24 sculptural cantilevered spiral treads
   const steps = 24;
-  for (let i = 0; i < steps; i++) {
-    const t = i / (steps - 1);
-    const angle = t * Math.PI * 1.55;
-    const y = 0.14 + t * 3.45;
-    const midR = 1.05;
-    const tx = Math.cos(angle) * midR;
-    const tz = Math.sin(angle) * midR;
-    addBox(tx, y, tz, 1.35, 0.085, 0.42, -angle);
-
-    // Outer slender balustrade post
-    const postR = 1.66;
-    const px = Math.cos(angle) * postR;
-    const pz = Math.sin(angle) * postR;
-    addBox(px, y + 0.48, pz, 0.05, 0.92, 0.05, -angle);
-    // Curved handrail segment
-    if (i < steps - 1) {
-      const nextAngle = ((i + 1) / (steps - 1)) * Math.PI * 1.55;
-      const midA = (angle + nextAngle) / 2;
-      addBox(
-        Math.cos(midA) * postR,
-        y + 0.96,
-        Math.sin(midA) * postR,
-        0.07,
-        0.07,
-        0.38,
-        -midA
-      );
+  emitPart('悬挑螺旋踏步_SpiralTreads', () => {
+    for (let i = 0; i < steps; i++) {
+      const t = i / (steps - 1);
+      const angle = t * Math.PI * 1.55;
+      const y = 0.14 + t * 3.45;
+      const midR = 1.05;
+      addBox(Math.cos(angle) * midR, y, Math.sin(angle) * midR, 1.35, 0.085, 0.42, -angle);
     }
-  }
+  });
 
-  return `# 静安艺术馆 · 中庭旋转楼梯雕塑体块\n# Generated for Qingxia 3D Preview\no AtriumSpiralStair\n${verts.join('\n')}\n${faces.join('\n')}\n`;
+  // Part 5: Outer slender balustrade posts + curved handrail
+  emitPart('外侧栏杆扶手_OuterBalustrade', () => {
+    const postR = 1.66;
+    for (let i = 0; i < steps; i++) {
+      const t = i / (steps - 1);
+      const angle = t * Math.PI * 1.55;
+      const y = 0.14 + t * 3.45;
+      addBox(Math.cos(angle) * postR, y + 0.48, Math.sin(angle) * postR, 0.05, 0.92, 0.05, -angle);
+      if (i < steps - 1) {
+        const nextAngle = ((i + 1) / (steps - 1)) * Math.PI * 1.55;
+        const midA = (angle + nextAngle) / 2;
+        addBox(Math.cos(midA) * postR, y + 0.96, Math.sin(midA) * postR, 0.07, 0.07, 0.38, -midA);
+      }
+    }
+  });
+
+  return `${lines.join('\n')}\n`;
 }
 
 function buildLampStl(): string {
@@ -1186,7 +1203,167 @@ export async function buildSampleReferenceSeeds(): Promise<SampleFileSeed[]> {
   ]);
   const xlsxFile = buildMultiSheetXlsxFile(h(11));
 
+  // Real 3-page searchable PDF 1.4 generator (Helvetica + clean architectural vector diagrams)
+  const buildReviewPdfBytes = (revLabel: string, stairRadius: string): ArrayBuffer => {
+    const escPdf = (s: string) => s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+    const textCmd = (x: number, y: number, size: number, txt: string, bold = false) =>
+      `BT /${bold ? 'F2' : 'F1'} ${size} Tf 1 0 0 1 ${x} ${y} Tm (${escPdf(txt)}) Tj ET`;
+
+    const page1Stream = [
+      '0.96 0.97 0.98 rg 36 742 523 64 re f',
+      '0.10 0.14 0.22 rg',
+      textCmd(52, 778, 17, `JINGAN ART MUSEUM - ARCHITECTURAL REVIEW SPEC (${revLabel})`, true),
+      '0.35 0.42 0.52 rg',
+      textCmd(52, 756, 10, 'Document Code: DOC-2026-A01  |  Discipline: Interior & Lighting  |  Page 1 of 3'),
+      '0.84 0.87 0.91 RG 0.8 w 36 734 m 559 734 l S',
+      '0.12 0.16 0.24 rg',
+      textCmd(42, 704, 13, '1. Atrium Spatial Proportions & Structural Clearances', true),
+      textCmd(42, 682, 10.5, '- Primary Atrium Skylight Clear Height: CH = 7200 mm (motorized louvers)'),
+      textCmd(42, 664, 10.5, `- Cantilevered Spiral Staircase Outer Radius: R = ${stairRadius} (24 treads, steel core)`),
+      textCmd(42, 646, 10.5, '- Floor Finish Material Code: TRAV-01 Italian Roman Travertine 800x800mm Honed'),
+      textCmd(42, 628, 10.5, '- Wall Cladding Tolerance: <= 1.5 mm per 2000 mm straightedge inspection'),
+      // Vector floorplan schematic box
+      '0.98 0.985 0.995 rg 42 360 512 242 re f',
+      '0.78 0.82 0.88 RG 1 w 42 360 512 242 re S',
+      '0.22 0.36 0.62 RG 1.4 w 84 402 428 158 re S',
+      '0.22 0.36 0.62 RG 0.9 w 206 402 m 206 560 l S 390 402 m 390 560 l S',
+      // Spiral stair circle schematic
+      '0.85 0.38 0.18 RG 1.4 w 298 481 m 334 481 l 298 445 m 298 517 l S',
+      '0.85 0.38 0.18 RG 1.4 w 262 445 72 72 re S',
+      '0.18 0.25 0.38 rg',
+      textCmd(102, 534, 10, 'WEST GALLERY (TRAV-01)', true),
+      textCmd(254, 534, 10, 'CENTRAL ATRIUM', true),
+      textCmd(412, 534, 10, 'EAST SCULPTURE HALL', true),
+      textCmd(246, 422, 9.5, `SPIRAL STAIR R=${stairRadius}`),
+      textCmd(42, 332, 12, '2. Key Revision Notes for Design Sign-off', true),
+      textCmd(42, 310, 10, 'A. Verify clear headroom >= 2350 mm beneath upper landing beam at Axis B-3.'),
+      textCmd(42, 292, 10, 'B. Align magnetic track lighting groove with 800mm stone paving module.'),
+      textCmd(42, 274, 10, 'C. Confirm acoustic plaster absorption coefficient NRC >= 0.75 in Atrium.'),
+      '0.50 0.56 0.64 rg',
+      textCmd(42, 48, 9, 'Qingxia Review Spec PDF  |  Searchable Keywords: TRAV-01, Atrium, 3000K, UGR, DALI-2  |  Page 1 / 3'),
+    ].join('\n');
+
+    const page2Stream = [
+      '0.96 0.97 0.98 rg 36 742 523 64 re f',
+      '0.10 0.14 0.22 rg',
+      textCmd(52, 778, 16, 'SECTION 2 - LIGHTING & DAYLIGHTING SPECIFICATION', true),
+      '0.35 0.42 0.52 rg',
+      textCmd(52, 756, 10, `Document Code: DOC-2026-A02  |  Revision: ${revLabel}  |  Page 2 of 3`),
+      '0.12 0.16 0.24 rg',
+      textCmd(42, 704, 13, '1. Gallery Illumination & Glare Control Targets', true),
+      textCmd(42, 682, 10.5, '- Color Temperature Standard: 3000K Warm Neutral (SDCM <= 2)'),
+      textCmd(42, 664, 10.5, '- Color Rendering Index: Ra >= 97, R9 >= 92 for artwork fidelity'),
+      textCmd(42, 646, 10.5, '- Unified Glare Rating: UGR <= 16 across all main exhibition halls'),
+      textCmd(42, 628, 10.5, '- Control Protocol: DALI-2 individual dimming + DMX512 skylight louver link'),
+      textCmd(42, 610, 10.5, '- Daylight Factor: DF >= 3.2% at central atrium floor under overcast sky'),
+      // Table grid
+      '0.95 0.96 0.98 rg 42 544 512 28 re f',
+      '0.80 0.84 0.90 RG 0.8 w 42 404 512 168 re S',
+      '42 544 m 554 544 l S 42 510 m 554 510 l S 42 476 m 554 476 l S 42 440 m 554 440 l S',
+      '0.12 0.16 0.24 rg',
+      textCmd(52, 554, 9.5, 'CIRCUIT ID       ZONE                    TARGET LUX     CCT / CRI        PROTOCOL', true),
+      textCmd(52, 523, 9.5, 'LT-01            Atrium Wall Wash        300 lux        3000K / Ra97     DALI-2'),
+      textCmd(52, 489, 9.5, 'LT-02            Sculpture Plinth Spot   450 lux        3000K / Ra97     DALI-2'),
+      textCmd(52, 453, 9.5, 'LT-03            Reception Desk Cove     250 lux        2700K / Ra95     DALI-2'),
+      textCmd(52, 417, 9.5, 'LT-04            Skylight Louver Motor   Auto-Lux       Daylight Sync    DMX512'),
+      textCmd(42, 360, 12, '2. Emergency & Night Mode Override', true),
+      textCmd(42, 338, 10, '- Night security scene locks Atrium linear coves at 15% output (45 lux).'),
+      textCmd(42, 320, 10, '- UV filtration film on skylight glazing blocks >= 99.4% below 400nm.'),
+      '0.50 0.56 0.64 rg',
+      textCmd(42, 48, 9, 'Qingxia Review Spec PDF  |  Lighting & DALI-2 Schedule  |  Page 2 / 3'),
+    ].join('\n');
+
+    const page3Stream = [
+      '0.96 0.97 0.98 rg 36 742 523 64 re f',
+      '0.10 0.14 0.22 rg',
+      textCmd(52, 778, 16, 'SECTION 3 - MATERIAL SCHEDULE & SIGN-OFF CHECKLIST', true),
+      '0.35 0.42 0.52 rg',
+      textCmd(52, 756, 10, `Document Code: DOC-2026-A03  |  Revision: ${revLabel}  |  Page 3 of 3`),
+      '0.12 0.16 0.24 rg',
+      textCmd(42, 704, 13, '1. Approved Material Codes & Samples', true),
+      textCmd(42, 682, 10.5, '- TRAV-01 : Italian Roman Travertine, honed matte, dry-hang + epoxy grout'),
+      textCmd(42, 664, 10.5, '- MET-04  : Champagne Anodized Aluminum, brushed #240, anti-fingerprint'),
+      textCmd(42, 646, 10.5, '- PLST-02 : Mineral Micro-Cement Acoustic Plaster, warm off-white #F4F2EE'),
+      textCmd(42, 628, 10.5, '- GLZ-03  : Low-Iron Laminated Acoustic Glass 12+1.52PVB+12mm'),
+      // Sign-off checklist box
+      '0.98 0.985 0.995 rg 42 420 512 178 re f',
+      '0.78 0.82 0.88 RG 1 w 42 420 512 178 re S',
+      '0.12 0.16 0.24 rg',
+      textCmd(56, 570, 11, 'FINAL REVIEW SIGN-OFF ITEMS:', true),
+      textCmd(56, 544, 10, '[OK] 01. Architectural CAD DWG/DXF layer alignment verified against Axis A-D.'),
+      textCmd(56, 522, 10, '[OK] 02. 3D Spiral Staircase OBJ mesh clash check cleared at Landing Level.'),
+      textCmd(56, 500, 10, '[PENDING] 03. Lighting 3000K Ra97 field mock-up on TRAV-01 stone wall.'),
+      textCmd(56, 478, 10, '[PENDING] 04. Acoustic reverberation test RT60 <= 1.1s inside Atrium.'),
+      textCmd(56, 444, 9.5, 'Reviewer Tip: Use Pin or Rect Annotation tool above to log revision comments on this PDF.'),
+      '0.50 0.56 0.64 rg',
+      textCmd(42, 48, 9, 'Qingxia Review Spec PDF  |  Material Schedule & Sign-Off  |  Page 3 / 3'),
+    ].join('\n');
+
+    const encoder = new TextEncoder();
+    const objects: string[] = [
+      '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+      '2 0 obj\n<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>\nendobj\n',
+      '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 7 0 R >> >> /Contents 8 0 R >>\nendobj\n',
+      '4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 7 0 R >> >> /Contents 9 0 R >>\nendobj\n',
+      '5 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 7 0 R >> >> /Contents 10 0 R >>\nendobj\n',
+      '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+      '7 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+      `8 0 obj\n<< /Length ${encoder.encode(page1Stream).length} >>\nstream\n${page1Stream}\nendstream\nendobj\n`,
+      `9 0 obj\n<< /Length ${encoder.encode(page2Stream).length} >>\nstream\n${page2Stream}\nendstream\nendobj\n`,
+      `10 0 obj\n<< /Length ${encoder.encode(page3Stream).length} >>\nstream\n${page3Stream}\nendstream\nendobj\n`,
+    ];
+
+    let body = '%PDF-1.4\n';
+    const offsets: number[] = [0];
+    for (const obj of objects) {
+      offsets.push(encoder.encode(body).length);
+      body += obj;
+    }
+    const xrefOffset = encoder.encode(body).length;
+    body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i < offsets.length; i++) {
+      body += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+    }
+    body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+    const bytes = encoder.encode(body);
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  };
+
+  const pdfV2File = new File([buildReviewPdfBytes('REV 02', '2400mm')], '静安艺术馆_建筑与照明审图说明.pdf', {
+    type: 'application/pdf',
+    lastModified: h(1.8),
+  });
+  const pdfV1File = new File([buildReviewPdfBytes('REV 01', '2200mm')], '静安艺术馆_建筑与照明审图说明.pdf', {
+    type: 'application/pdf',
+    lastModified: h(26),
+  });
+
   return [
+    // 0. Real Multi-Page Searchable PDF Review Specification
+    {
+      id: 'f-sample-pdf-review',
+      folderId: 'samples-office-pub',
+      alsoIn: ['jingan-samples', 'proj-jingan'],
+      colorTag: 'red',
+      modifiedOffsetHours: 1.8,
+      versions: [
+        {
+          ver: 2,
+          time: '今天 14:25',
+          note: '3 页真实可检索 PDF 规范（支持缩略图侧栏、全文检索高亮、页码跳转与审图批注）',
+          docRev: 'REV 02 · 3 页规范 PDF',
+          milestone: true,
+          file: pdfV2File,
+        },
+        {
+          ver: 1,
+          time: '昨天 14:00',
+          note: '初版审图说明 PDF（螺旋楼梯外径 2200mm）',
+          docRev: 'REV 01 · 初稿 PDF',
+          file: pdfV1File,
+        },
+      ],
+    },
     // 1. Multi-sheet CAD DXF (4 sheets + 8 layers + 2 versions)
     {
       id: 'f-sample-cad-dxf',

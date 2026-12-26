@@ -15,8 +15,8 @@
     "icon:win": "node scripts/generate-win-icon.mjs",
     "build:electron": "node scripts/generate-win-icon.mjs && vite build && node scripts/build-electron-server.mjs",
     "electron:dev": "npm run build:electron && npx electron .",
-    "dist:win": "npm run build:electron && npx electron-builder --win --config electron-builder.yml",
-    "dist:win:dir": "npm run build:electron && npx electron-builder --win --dir --config electron-builder.yml"
+    "dist:win": "npm run build:electron && npx electron-builder --win --publish never --config electron-builder.yml",
+    "dist:win:dir": "npm run build:electron && npx electron-builder --win --dir --publish never --config electron-builder.yml"
   },
   "dependencies": {
     "7z-wasm": "^1.2.0",

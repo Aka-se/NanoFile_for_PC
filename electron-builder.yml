@@ -6,6 +6,7 @@ directories:
   output: release
 asar: true
 npmRebuild: false
+publish: null
 asarUnpack:
   - electron/assets/**
 files:
